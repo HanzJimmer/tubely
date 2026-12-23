@@ -1,10 +1,12 @@
 package main
 
 import (
-	"encoding/base64"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
 	"github.com/google/uuid"
@@ -30,6 +32,16 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	video, err := cfg.db.GetVideo(videoID)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "unable to retrieve video", err)
+		return
+	}
+	if video.UserID != userID {
+		respondWithError(w, http.StatusUnauthorized, "not your video", nil)
+		return
+	}
+
 	const MAX_MEMORY = 10 << 20
 	err = r.ParseMultipartForm(MAX_MEMORY)
 	if err != nil {
@@ -49,28 +61,36 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		respondWithError(w, http.StatusBadRequest, "Missing Content-Type for thumbnail", nil)
 		return
 	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if mediaType != "image/jpeg" || mediaType != "image/png" {
+		respondWithError(w, http.StatusBadRequest, "invalid image type", err)
+		return
+	}
 
-	imageData, err := io.ReadAll(imageFile)
+	//imageData, err := io.ReadAll(imageFile)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "error reading image data", err)
 		return
 	}
 
-	video, err := cfg.db.GetVideo(videoID)
+	fileExt := mediaTypeToExt(contentType)
+
+	//encodedVideo := base64.StdEncoding.EncodeToString(imageData)
+	fileName := fmt.Sprintf("%s.%s", videoID, fileExt)
+	fileURL := filepath.Join(cfg.assetsRoot, fileName)
+	newFile, err := os.Create(fileURL)
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "unable to retrieve video", err)
+		respondWithError(w, http.StatusInternalServerError, "error creating image file", err)
 		return
 	}
-	if video.UserID != userID {
-		respondWithError(w, http.StatusUnauthorized, "not your video", nil)
+	_, err = io.Copy(newFile, imageFile)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "error creating image file", err)
 		return
 	}
 
-	encodedVideo := base64.StdEncoding.EncodeToString(imageData)
-	dataURL := fmt.Sprintf("data:%s;base64,%s", contentType, encodedVideo)
-
-	video.ThumbnailURL = &dataURL
-
+	tnURL := fmt.Sprintf("http://localhost:%s/%s", cfg.port, fileURL)
+	video.ThumbnailURL = &tnURL
 	err = cfg.db.UpdateVideo(video)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Couldn't update video", err)
