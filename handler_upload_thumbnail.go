@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -62,7 +64,11 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	mediaType, _, err := mime.ParseMediaType(contentType)
-	if mediaType != "image/jpeg" || mediaType != "image/png" {
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "invalid content type", err)
+		return
+	}
+	if mediaType != "image/jpeg" && mediaType != "image/png" {
 		respondWithError(w, http.StatusBadRequest, "invalid image type", err)
 		return
 	}
@@ -76,8 +82,16 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 	fileExt := mediaTypeToExt(contentType)
 
 	//encodedVideo := base64.StdEncoding.EncodeToString(imageData)
-	fileName := fmt.Sprintf("%s.%s", videoID, fileExt)
-	fileURL := filepath.Join(cfg.assetsRoot, fileName)
+	sizeByte := make([]byte, 32)
+	_, _ = rand.Read(sizeByte)
+	if err != nil {
+
+	}
+
+	// encoder := base64.NewEncoder(base64.StdEncoding, os.Stdout)
+	// defer encoder.Close()
+	fileName64 := base64.StdEncoding.EncodeToString(sizeByte) + "." + fileExt
+	fileURL := filepath.Join(cfg.assetsRoot, fileName64)
 	newFile, err := os.Create(fileURL)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "error creating image file", err)
