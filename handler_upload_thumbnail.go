@@ -73,23 +73,11 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	//imageData, err := io.ReadAll(imageFile)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "error reading image data", err)
-		return
-	}
-
 	fileExt := mediaTypeToExt(contentType)
 
-	//encodedVideo := base64.StdEncoding.EncodeToString(imageData)
 	sizeByte := make([]byte, 32)
 	_, _ = rand.Read(sizeByte)
-	if err != nil {
 
-	}
-
-	// encoder := base64.NewEncoder(base64.StdEncoding, os.Stdout)
-	// defer encoder.Close()
 	fileName64 := base64.StdEncoding.EncodeToString(sizeByte) + "." + fileExt
 	fileURL := filepath.Join(cfg.assetsRoot, fileName64)
 	newFile, err := os.Create(fileURL)
