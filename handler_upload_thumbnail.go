@@ -1,14 +1,10 @@
 package main
 
 import (
-	"crypto/rand"
-	"encoding/base64"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
 	"github.com/google/uuid"
@@ -45,11 +41,7 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 	}
 
 	const MAX_MEMORY = 10 << 20
-	err = r.ParseMultipartForm(MAX_MEMORY)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "error retrieving thumbnail", err)
-		return
-	}
+	r.ParseMultipartForm(MAX_MEMORY)
 
 	imageFile, fheader, err := r.FormFile("thumbnail")
 	if err != nil {
@@ -58,12 +50,7 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 	}
 	defer imageFile.Close()
 
-	contentType := fheader.Header.Get("Content-Type")
-	if contentType == "" {
-		respondWithError(w, http.StatusBadRequest, "Missing Content-Type for thumbnail", nil)
-		return
-	}
-	mediaType, _, err := mime.ParseMediaType(contentType)
+	mediaType, _, err := mime.ParseMediaType(fheader.Header.Get("Content-Type"))
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "invalid content type", err)
 		return
@@ -73,25 +60,21 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	fileExt := mediaTypeToExt(contentType)
+	assetPath := getAssetPath(mediaType)
+	assetDiskPath := cfg.getAssetDiskPath(assetPath)
 
-	sizeByte := make([]byte, 32)
-	_, _ = rand.Read(sizeByte)
-
-	fileName64 := base64.StdEncoding.EncodeToString(sizeByte) + "." + fileExt
-	fileURL := filepath.Join(cfg.assetsRoot, fileName64)
-	newFile, err := os.Create(fileURL)
+	newFile, err := os.Create(assetDiskPath)
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "error creating image file", err)
+		respondWithError(w, http.StatusInternalServerError, "Unable to create file on server", err)
 		return
 	}
-	_, err = io.Copy(newFile, imageFile)
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "error creating image file", err)
+	defer newFile.Close()
+	if _, err = io.Copy(newFile, imageFile); err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Error saving file", err)
 		return
 	}
 
-	tnURL := fmt.Sprintf("http://localhost:%s/%s", cfg.port, fileURL)
+	tnURL := cfg.getAssetURL(assetPath)
 	video.ThumbnailURL = &tnURL
 	err = cfg.db.UpdateVideo(video)
 	if err != nil {
