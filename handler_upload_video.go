@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
 	"github.com/google/uuid"
@@ -86,6 +87,20 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	fastVidName, err := processVideoForFastStart(tmpFile.Name())
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "error encoding video", err)
+		return
+	}
+	defer os.Remove(fastVidName)
+
+	fastFile, err := os.Open(fastVidName)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "error opening fast encode file", err)
+		return
+	}
+	defer fastFile.Close()
+
 	directory := ""
 	aspectRatio, err := getAspectRatio(tmpFile.Name())
 	if err != nil {
@@ -105,10 +120,10 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 	fileKey = path.Join(directory, fileKey)
 
 	_, err = cfg.s3Client.PutObject(r.Context(), &s3.PutObjectInput{
-		Bucket:      &cfg.s3Bucket,
-		Key:         &fileKey,
-		Body:        tmpFile,
-		ContentType: &mediaType,
+		Bucket:      aws.String(cfg.s3Bucket),
+		Key:         aws.String(fileKey),
+		Body:        fastFile,
+		ContentType: aws.String(mediaType),
 	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "error uploading video", err)
@@ -162,4 +177,22 @@ func getAspectRatio(filePath string) (string, error) {
 		return "9:16", nil
 	}
 	return "other", nil
+}
+
+func processVideoForFastStart(filePath string) (string, error) {
+	fastvid := filePath + ".processing"
+	cmd := exec.Command(
+		"ffmpeg",
+		"-i", filePath,
+		"-c", "copy",
+		"-movflags", "faststart",
+		"-f", "mp4",
+		fastvid,
+	)
+
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("error with ffmpeg: %v", err)
+	}
+
+	return fastvid, nil
 }
